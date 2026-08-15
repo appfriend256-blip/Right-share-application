@@ -1,0 +1,1063 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>InRide - Instant Real-Time Ride Sharing System</title>
+    
+    <!-- PWA Setup -->
+    <meta name="theme-color" content="#fbc02d">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+    <!-- Leaflet Map & FontAwesome Icons -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
+
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+    <style>
+        :root {
+            --yellow: #fbc02d;
+            --pink: #e91e63;
+            --blue: #0288d1;
+            --dark-bg: #121212;
+            --card-bg: #1e1e1e;
+            --text-light: #ffffff;
+            --red: #d32f2f;
+            --green: #388e3c;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; }
+        body, html { height: 100%; width: 100%; background: var(--dark-bg); color: var(--text-light); overflow: hidden; }
+
+        #splashScreen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: #121212; z-index: 2000; display: flex;
+            flex-direction: column; justify-content: center; align-items: center;
+            text-align: center; transition: opacity 0.2s ease; padding: 20px;
+        }
+        #splashScreen img { width: 110px; height: 110px; border-radius: 50%; border: 3px solid var(--yellow); object-fit: cover; }
+        #splashScreen h2 { color: var(--yellow); margin-top: 12px; font-size: 1.8rem; }
+        #splashScreen p.agency-credit { font-size: 0.85rem; color: #bbb; margin-top: 6px; font-weight: bold; }
+        #splashScreen p.owner-credit { font-size: 0.8rem; color: var(--blue); margin-top: 2px; }
+
+        .app-header {
+            position: absolute; top: 10px; left: 10px; right: 10px; z-index: 100;
+            display: flex; justify-content: space-between; align-items: center;
+            background: rgba(30,30,30,0.98); padding: 8px 12px; border-radius: 30px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5); border: 1px solid #333;
+        }
+        .brand-logo { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+        .brand-logo img { width: 35px; height: 35px; border-radius: 50%; object-fit: cover; border: 1px solid var(--yellow); }
+        .brand-name { font-weight: 800; font-size: 1.1rem; color: var(--yellow); }
+
+        .header-actions { display: flex; gap: 6px; align-items: center; }
+        .btn-install { background: var(--yellow); color: #000; border: none; padding: 6px 12px; border-radius: 15px; font-size: 0.75rem; font-weight: bold; cursor: pointer; display: inline-block; }
+        .mode-switch { background: #333; padding: 3px; border-radius: 20px; display: flex; gap: 4px; }
+        .mode-btn { border: none; padding: 6px 12px; border-radius: 15px; color: #fff; background: transparent; cursor: pointer; font-size: 0.75rem; font-weight: bold; }
+        .mode-btn.active { background: var(--pink); }
+
+        #map { position: absolute; top: 0; left: 0; width: 100%; height: 55%; z-index: 1; }
+        
+        .map-overlay-effect { position: absolute; top: 0; left: 0; width: 100%; height: 55%; pointer-events: none; z-index: 2; display: none; }
+        .rain-effect { background: url('https://cdn.pixabay.com/animation/2023/06/25/21/55/21-55-38-834_512.gif'); background-size: cover; opacity: 0.35; }
+        .night-effect { background: rgba(0, 0, 40, 0.45); }
+
+        .promo-banner {
+            position: absolute; top: 60px; left: 0; right: 0; z-index: 90;
+            background: linear-gradient(90deg, var(--pink), var(--blue)); color: #fff;
+            padding: 4px; font-size: 0.75rem; font-weight: bold; text-align: center;
+            white-space: nowrap; overflow: hidden;
+        }
+        .promo-banner p { display: inline-block; animation: marquee 12s linear infinite; }
+        @keyframes marquee { 0% { transform: translateX(100%); } 100% { transform: translateX(-100%); } }
+
+        .bottom-sheet {
+            position: absolute; bottom: 0; left: 0; right: 0; height: 50%; z-index: 95;
+            background: var(--card-bg); border-top-left-radius: 25px; border-top-right-radius: 25px;
+            padding: 15px; overflow-y: auto; box-shadow: 0 -5px 25px rgba(0,0,0,0.8);
+        }
+
+        .screen-view { display: none; }
+        .screen-view.active { display: block; }
+
+        .input-box { background: #2b2b2b; padding: 10px; border-radius: 12px; margin-bottom: 10px; position: relative; }
+        .input-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; position: relative; }
+        .input-row:last-child { margin-bottom: 0; }
+        .input-row input, .input-row select { width: 100%; background: transparent; border: none; color: #fff; outline: none; font-size: 0.85rem; }
+
+        .suggestions-list {
+            position: absolute; top: 100%; left: 0; right: 0; background: #222; border: 1px solid #444;
+            border-radius: 8px; max-height: 140px; overflow-y: auto; z-index: 500; display: none;
+        }
+        .suggestion-item { padding: 8px; font-size: 0.78rem; border-bottom: 1px solid #333; cursor: pointer; }
+        .suggestion-item:hover { background: #333; color: var(--yellow); }
+
+        .category-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+        .cat-card {
+            background: #2b2b2b; border: 2px solid transparent; border-radius: 10px;
+            padding: 6px 4px; text-align: center; cursor: pointer; transition: 0.1s;
+        }
+        .cat-card.active { border-color: var(--yellow); background: rgba(251, 192, 45, 0.15); }
+        .cat-card img { width: 28px; height: 28px; object-fit: contain; margin-bottom: 2px; }
+        .cat-card h5 { font-size: 0.72rem; }
+        .cat-card p { font-size: 0.65rem; color: var(--blue); font-weight: bold; }
+
+        .btn-action {
+            width: 100%; padding: 10px; border: none; border-radius: 10px;
+            font-weight: 800; text-transform: uppercase; cursor: pointer; font-size: 0.85rem; margin-top: 4px;
+        }
+        .btn-yellow { background: var(--yellow); color: #000; }
+        .btn-pink { background: var(--pink); color: #fff; }
+        .btn-blue { background: var(--blue); color: #fff; }
+        .btn-red { background: var(--red); color: #fff; }
+
+        .modal-view {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 1500;
+            background: rgba(0,0,0,0.96); padding: 15px; display: none; overflow-y: auto;
+        }
+        .modal-view.active { display: block; }
+        
+        .admin-nav-tabs { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 12px; padding-bottom: 4px; }
+        .admin-tab-btn { background: #2b2b2b; border: 1px solid #444; color: #fff; padding: 6px 10px; border-radius: 8px; font-size: 0.75rem; font-weight: bold; white-space: nowrap; cursor: pointer; }
+        .admin-tab-btn.active { background: var(--yellow); color: #000; border-color: var(--yellow); }
+
+        .admin-tab-content { display: none; }
+        .admin-tab-content.active { display: block; }
+        .admin-card { background: #2b2b2b; border-radius: 10px; padding: 10px; margin-bottom: 10px; border: 1px solid #444; font-size: 0.8rem; }
+
+        .badge-active { color: var(--green); font-weight: bold; }
+        .badge-suspended { color: var(--red); font-weight: bold; }
+
+        .radar-spinner {
+            width: 40px; height: 40px; border: 4px solid var(--blue);
+            border-top: 4px solid var(--yellow); border-radius: 50%;
+            margin: 10px auto; animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        .map-select-hint {
+            position: absolute; top: 90px; left: 50%; transform: translateX(-50%);
+            z-index: 90; background: rgba(0,0,0,0.85); color: var(--yellow);
+            padding: 5px 12px; border-radius: 20px; font-size: 0.72rem; font-weight: bold;
+            border: 1px solid var(--yellow); pointer-events: none;
+        }
+
+        .doc-preview-thumb {
+            width: 45px; height: 45px; object-fit: cover; border-radius: 5px; border: 1px solid var(--yellow); margin-right: 5px; cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Fast Splash Screen -->
+    <div id="splashScreen">
+        <img id="splashLogo" src="https://cdn-icons-png.flaticon.com/512/727/727245.png" alt="Logo">
+        <h2>InRide</h2>
+        <p class="agency-credit">Made in India (All India Real-Time System)<br>Public Service Agency</p>
+        <p class="owner-credit">Owner: Joy</p>
+    </div>
+
+    <!-- Header UI -->
+    <div class="app-header">
+        <div class="brand-logo" id="logoClickArea" onclick="promptAdminLogin()">
+            <img id="appLogoImg" src="https://cdn-icons-png.flaticon.com/512/727/727245.png" alt="Logo">
+            <span class="brand-name">InRide</span>
+        </div>
+        <div class="header-actions">
+            <button class="btn-install" id="pwaInstallBtn" onclick="installApp()"><i class="fa-solid fa-download"></i> App</button>
+            <div class="mode-switch">
+                <button class="mode-btn active" id="custTabBtn" onclick="switchMode('customerView', this)">Customer</button>
+                <button class="mode-btn" id="drvTabBtn" onclick="switchMode('driverView', this)">Driver</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Marquee Banner -->
+    <div class="promo-banner">
+        <p>💥 InRide All-India Realtime Ride Sharing: Fast & Secure! 12-Hour Subscription Fee ৳<span class="subFeeText">5</span>! 💥</p>
+    </div>
+
+    <div class="map-select-hint"><i class="fa-solid fa-hand-pointer"></i> গন্তব্য বা পিকআপ বেছে নিতে ম্যাপে ট্যাপ করুন</div>
+
+    <!-- Map Container -->
+    <div id="map"></div>
+    <div id="rainFx" class="map-overlay-effect rain-effect"></div>
+    <div id="nightFx" class="map-overlay-effect night-effect"></div>
+
+    <!-- Bottom Interface Sheet -->
+    <div class="bottom-sheet">
+        
+        <!-- CUSTOMER VIEW PANEL -->
+        <div id="customerView" class="screen-view active">
+            <div id="custAuthBox">
+                <h4>Customer Profile Setup</h4>
+                <div class="input-box" style="margin-top:6px;">
+                    <input type="text" id="custName" placeholder="Full Name" style="margin-bottom:6px;">
+                    <input type="tel" id="custPhone" placeholder="Mobile Phone Number">
+                </div>
+                <button class="btn-action btn-yellow" onclick="saveCustomerAuth()">Save & Proceed</button>
+            </div>
+
+            <div id="custBookingForm" style="display:none;">
+                <div class="input-box">
+                    <div class="input-row">
+                        <i class="fa-solid fa-location-dot" style="color:var(--pink);"></i>
+                        <input type="text" id="pickupLoc" placeholder="Detecting Live Location..." oninput="handleAutocomplete(this.value, 'pickup')">
+                        <div id="pickupSuggestions" class="suggestions-list"></div>
+                    </div>
+                    <div class="input-row">
+                        <i class="fa-solid fa-flag-checkered" style="color:var(--yellow);"></i>
+                        <input type="text" id="dropLoc" placeholder="Drop Location (Tap on map or search)" oninput="handleAutocomplete(this.value, 'drop')">
+                        <div id="dropSuggestions" class="suggestions-list"></div>
+                    </div>
+                </div>
+
+                <div class="category-grid" id="categoryGridList"></div>
+
+                <div class="input-box" style="margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
+                    <span style="font-size:0.75rem;">Payment Option:</span>
+                    <select id="custPaymentMode" style="width:auto; background:#111; color:#fff; padding:4px; border-radius:5px;">
+                        <option value="Cash">Cash to Driver</option>
+                        <option value="Online">Online UPI</option>
+                    </select>
+                </div>
+
+                <button class="btn-action btn-blue" onclick="calculateRealFare()">Calculate Fare</button>
+                
+                <div id="fareDisplayBox" style="display:none; text-align:center; background:#222; padding:8px; border-radius:8px; margin-top:8px;">
+                    <p style="font-size:0.8rem; color:#aaa;">Total Distance: <span id="distVal">0</span> KM</p>
+                    <h3 style="color:var(--yellow); margin:4px 0;">Calculated Fare: ₹<span id="fareVal">0</span></h3>
+                    <button class="btn-action btn-yellow" onclick="confirmCustomerBooking()">Confirm Ride Request</button>
+                </div>
+            </div>
+
+            <div id="custSearchingState" style="display:none; text-align:center; padding:15px 0;">
+                <div class="radar-spinner"></div>
+                <h4>Searching For Nearby Drivers In Realtime...</h4>
+                <p style="font-size:0.75rem; color:#aaa;">(Instant broadcast to all drivers across India)</p>
+            </div>
+
+            <div id="custConfirmedState" style="display:none;">
+                <h4 style="color:var(--yellow); text-align:center;"><i class="fa-solid fa-circle-check"></i> Ride Accepted</h4>
+                <div class="input-box" style="text-align:center; margin-top:8px;">
+                    <img id="confirmedDriverImg" style="width:60px; height:60px; border-radius:50%; object-fit:cover;" src="" alt="Driver">
+                    <h3 id="confirmedDriverName" style="margin-top:4px;">---</h3>
+                    <p style="font-size:0.75rem; color:var(--blue);" id="confirmedVehicleInfo">---</p>
+                    <p style="font-size:0.85rem; color:var(--yellow); font-weight:bold; margin-top:4px;" id="custFareText">Fare: ₹0</p>
+                </div>
+                
+                <div style="display:flex; gap:8px;">
+                    <a id="custCallBtn" href="tel:" class="btn-action btn-blue" style="text-decoration:none; text-align:center;"><i class="fa-solid fa-phone"></i> Call Driver</a>
+                    <button class="btn-action btn-pink" onclick="triggerSupportWhatsApp('Customer Help')"><i class="fa-brands fa-whatsapp"></i> Support</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- DRIVER VIEW PANEL -->
+        <div id="driverView" class="screen-view">
+            <!-- 1. Driver Registration -->
+            <div id="driverRegForm">
+                <h4>Driver Registration & Verification</h4>
+                <div class="input-box" style="margin-top:6px;">
+                    <input type="text" id="drvRegName" placeholder="Full Name" style="margin-bottom:6px;">
+                    <input type="tel" id="drvRegPhone" placeholder="Mobile Phone Number" style="margin-bottom:6px;">
+                    <input type="text" id="drvRegVehicleNum" placeholder="Vehicle Registration Number" style="margin-bottom:6px;">
+                    
+                    <label style="font-size:0.7rem; color:#aaa;">Upload Profile Photo:</label>
+                    <input type="file" id="drvPhotoFile" accept="image/*" style="width:100%; margin-top:2px; margin-bottom:6px; color:#aaa;">
+
+                    <label style="font-size:0.7rem; color:#aaa;">Upload PAN Card Photo (Auto Deleted 24h):</label>
+                    <input type="file" id="drvPanFile" accept="image/*" style="width:100%; margin-top:2px; margin-bottom:6px; color:#aaa;">
+
+                    <label style="font-size:0.7rem; color:#aaa;">Upload Aadhaar Document Photo (Auto Deleted 24h):</label>
+                    <input type="file" id="drvAadhaarFile" accept="image/*" style="width:100%; margin-top:2px; margin-bottom:6px; color:#aaa;">
+                </div>
+                <button class="btn-action btn-pink" id="drvRegSubmitBtn" onclick="submitDriverReg()">Submit Profile For Verification</button>
+            </div>
+
+            <!-- 2. Approval Pending -->
+            <div id="driverRegPendingView" style="display:none; text-align:center; padding:15px;">
+                <i class="fa-solid fa-clock-rotate-left" style="font-size:2.5rem; color:var(--yellow); margin-bottom:8px;"></i>
+                <h4>Profile Under Verification</h4>
+                <p style="font-size:0.8rem; color:#aaa; margin-top:4px;">Admin verification is pending. Once approved, subscription will activate.</p>
+            </div>
+
+            <!-- 3. Driver Suspended -->
+            <div id="driverSuspendedView" style="display:none; text-align:center; background:#3b1111; padding:15px; border-radius:12px; border:1px solid var(--red);">
+                <i class="fa-solid fa-triangle-exclamation" style="font-size:2rem; color:var(--red); margin-bottom:8px;"></i>
+                <h3 style="color:var(--red);">Account Suspended</h3>
+                <p style="font-size:0.85rem; margin-top:6px; color:#ddd;">Reason: <span id="suspensionReasonTxt" style="font-weight:bold; color:var(--yellow);">Violation</span></p>
+            </div>
+
+            <!-- 4. Subscription Payment -->
+            <div id="driverSubExpiredView" style="display:none; text-align:center;">
+                <h4 style="color:var(--pink);">Activate 12-Hour Subscription</h4>
+                <p style="font-size:0.8rem; color:#aaa; margin-bottom:8px;">Pay ৳<span class="subFeeText">5</span> to start accepting rides</p>
+                <div class="input-box">
+                    <img id="adminDisplayQr" src="" alt="QR Code" style="width:100px; height:100px;">
+                    <p style="font-size:0.75rem; color:var(--blue); margin-top:4px;" id="adminUpiTxt">UPI ID: 8343088730@upi</p>
+                </div>
+                <label style="font-size:0.7rem; color:#aaa;">Upload Payment Screenshot Receipt:</label>
+                <input type="file" id="subPayProof" accept="image/*" style="margin:6px 0; color:#aaa;">
+                <button class="btn-action btn-yellow" onclick="submitSubscriptionProof()">Submit Receipt for Approval</button>
+            </div>
+
+            <!-- 5. Subscription Pending -->
+            <div id="driverSubPendingView" style="display:none; text-align:center; padding:15px;">
+                <i class="fa-solid fa-hourglass-half" style="font-size:2.5rem; color:var(--blue); margin-bottom:8px;"></i>
+                <h4>Payment Approval Pending</h4>
+                <p style="font-size:0.8rem; color:#aaa; margin-top:4px;">Your payment receipt is being verified by Admin.</p>
+            </div>
+
+            <!-- 6. Driver Duty Panel -->
+            <div id="driverActiveOrdersView" style="display:none;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                    <h4>Live Realtime Ride Requests</h4>
+                    <button id="onlineOfflineToggle" onclick="toggleOnlineStatus()" style="padding:4px 10px; border-radius:12px; border:none; background:#25D366; color:#fff; font-weight:bold; cursor:pointer;">ONLINE</button>
+                </div>
+                <div id="orderFeedList">
+                    <div style="text-align:center; padding:15px 0;">
+                        <div class="radar-spinner"></div>
+                        <p style="font-size:0.8rem; color:#aaa;">Waiting For Incoming Rides...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MASTER ADMIN PANEL MODAL (Zero-Lag & Instant Delete) -->
+    <div id="adminModal" class="modal-view">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <h3 style="color:var(--yellow);">Master Control Center</h3>
+            <button onclick="closeModal('adminModal')" style="background:var(--pink); border:none; color:#fff; padding:4px 10px; border-radius:5px; font-weight:bold;">Close</button>
+        </div>
+
+        <div class="admin-nav-tabs">
+            <button class="admin-tab-btn active" onclick="switchAdminTab('tabRegApproval', this)">Registrations</button>
+            <button class="admin-tab-btn" onclick="switchAdminTab('tabSubApproval', this)">Subscriptions</button>
+            <button class="admin-tab-btn" onclick="switchAdminTab('tabSuspended', this)">Drivers & Delete</button>
+            <button class="admin-tab-btn" onclick="switchAdminTab('tabCustomers', this)">Customers & Delete</button>
+            <button class="admin-tab-btn" onclick="switchAdminTab('tabPricing', this)">Rates & Surge</button>
+            <button class="admin-tab-btn" onclick="switchAdminTab('tabBranding', this)">Photos & Logo</button>
+            <button class="admin-tab-btn" onclick="switchAdminTab('tabRides', this)">Active Rides & Delete</button>
+        </div>
+
+        <!-- TAB 1: Registration Approval -->
+        <div id="tabRegApproval" class="admin-tab-content active">
+            <h4>Pending Driver Registration Approvals</h4>
+            <div id="adminRegList" style="margin-top:8px;"></div>
+        </div>
+
+        <!-- TAB 2: Subscription Approval -->
+        <div id="tabSubApproval" class="admin-tab-content">
+            <h4>Pending Subscription Approvals</h4>
+            <div id="adminSubList" style="margin-top:8px;"></div>
+        </div>
+
+        <!-- TAB 3: Suspended / Driver Management -->
+        <div id="tabSuspended" class="admin-tab-content">
+            <h4>All Drivers (Instant Delete & Suspend)</h4>
+            <div id="adminSuspendList" style="margin-top:8px;"></div>
+        </div>
+
+        <!-- TAB 4: Customer Management -->
+        <div id="tabCustomers" class="admin-tab-content">
+            <h4>All Customers (Instant Delete)</h4>
+            <div id="adminCustomersList" style="margin-top:8px;"></div>
+        </div>
+
+        <!-- TAB 5: Rates & Surge -->
+        <div id="tabPricing" class="admin-tab-content">
+            <h4>Subscription & Fare Controls</h4>
+            <div class="admin-card">
+                <label style="color:#aaa; font-size:0.75rem;">12-Hour Subscription Fee (₹):</label>
+                <input type="number" id="adminSubFeeInput" style="width:100%; padding:6px; margin:4px 0 8px; background:#111; border:1px solid #444; color:#fff;">
+                
+                <label style="color:#aaa; font-size:0.75rem;">Admin Payment UPI ID:</label>
+                <input type="text" id="adminUpiInput" style="width:100%; padding:6px; margin:4px 0 8px; background:#111; border:1px solid #444; color:#fff;">
+                
+                <button class="btn-action btn-yellow" onclick="saveAdminPricing()">Save System Fees</button>
+            </div>
+            <h4>Category Base Rates (₹ / KM)</h4>
+            <div id="adminCategoryRatesList"></div>
+        </div>
+
+        <!-- TAB 6: Branding & Photo Uploads -->
+        <div id="tabBranding" class="admin-tab-content">
+            <h4>App Logo Upload</h4>
+            <div class="admin-card">
+                <input type="file" id="adminLogoFileInput" accept="image/*" style="width:100%; margin-bottom:8px; color:#aaa;">
+                <button class="btn-action btn-pink" onclick="uploadAppLogoDirect()">Upload App Logo</button>
+            </div>
+
+            <h4>Category Vehicle Photo Upload</h4>
+            <div class="admin-card">
+                <select id="adminCatSelect" style="width:100%; padding:6px; background:#111; border:1px solid #444; color:#fff; margin-bottom:6px;"></select>
+                <input type="file" id="adminCatFileInput" accept="image/*" style="width:100%; margin-bottom:8px; color:#aaa;">
+                <button class="btn-action btn-yellow" onclick="uploadCategoryPhotoDirect()">Upload Category Image</button>
+            </div>
+        </div>
+
+        <!-- TAB 7: Active Rides & Delete -->
+        <div id="tabRides" class="admin-tab-content">
+            <h4>Active Rides (Instant Force Delete)</h4>
+            <div id="adminActiveRidesList" style="margin-top:8px;"></div>
+        </div>
+    </div>
+
+    <!-- Image Viewer Modal -->
+    <div id="imageViewerModal" class="modal-view" style="text-align:center;">
+        <button onclick="closeModal('imageViewerModal')" style="float:right; background:var(--pink); border:none; color:#fff; padding:6px 12px; border-radius:5px; font-weight:bold;">Close</button>
+        <img id="fullSizeImg" src="" alt="Proof Document" style="max-width:90%; max-height:80vh; margin-top:20px; border-radius:10px; border:2px solid var(--yellow);">
+    </div>
+
+    <script>
+        // FIREBASE CONFIGURATION
+        const firebaseConfig = {
+          apiKey: "AIzaSyDb6B5ApA4W-wwk9tuoyl2rBkxpUideN2s",
+          authDomain: "business-mart-ce95b.firebaseapp.com",
+          databaseURL: "https://business-mart-ce95b-default-rtdb.firebaseio.com",
+          projectId: "business-mart-ce95b",
+          storageBucket: "business-mart-ce95b.firebasestorage.app",
+          messagingSenderId: "170861890839",
+          appId: "1:170861890839:web:a4b5f76880e451f4533b52"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        let map, userMarker, pickupMarker, dropMarker, routeControl = null;
+        let pickupCoords = null, dropCoords = null;
+        let selectedCategory = 'bike';
+        let isOnline = true;
+        
+        let currentDriverObj = JSON.parse(localStorage.getItem('inride_active_driver_session')) || null;
+        let currentCustomerObj = JSON.parse(localStorage.getItem('inride_active_customer_session')) || null;
+        let currentActiveRideId = localStorage.getItem('inride_current_ride_id') || null;
+
+        let subFee = localStorage.getItem('inride_sub_fee') || '5';
+        let adminUpi = localStorage.getItem('inride_admin_upi') || '8343088730@upi';
+        let appLogoData = localStorage.getItem('inride_app_logo') || 'https://cdn-icons-png.flaticon.com/512/727/727245.png';
+
+        let categories = JSON.parse(localStorage.getItem('inride_categories')) || [
+            { id: 'bike', name: 'Bike', rate: 10, img: 'https://cdn-icons-png.flaticon.com/512/3198/3198336.png' },
+            { id: 'ebike', name: 'Batt. Bike', rate: 6, img: 'https://cdn-icons-png.flaticon.com/512/2972/2972185.png' },
+            { id: 'auto', name: 'Auto', rate: 14, img: 'https://cdn-icons-png.flaticon.com/512/1048/1048313.png' },
+            { id: 'toto', name: 'Toto', rate: 8, img: 'https://cdn-icons-png.flaticon.com/512/2554/2554936.png' },
+            { id: 'car', name: '4 Wheeler', rate: 17, img: 'https://cdn-icons-png.flaticon.com/512/744/744465.png' },
+            { id: 'lorry', name: 'Lorry', rate: 20, img: 'https://cdn-icons-png.flaticon.com/512/2554/2554978.png' }
+        ];
+
+        let driversList = [];
+        let customersList = [];
+        let allRidesData = {};
+
+        // PWA App Installation Prompt Setup
+        let deferredPrompt;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            const btn = document.getElementById('pwaInstallBtn');
+            if(btn) btn.style.display = 'inline-block';
+        });
+
+        function installApp() {
+            if (deferredPrompt) {
+                deferredPrompt.prompt();
+                deferredPrompt.userChoice.then(() => { deferredPrompt = null; });
+            } else {
+                alert("ব্রাউজার মেনু থেকে 'Add to Home Screen' সিলেক্ট করে ইনস্টল করুন।");
+            }
+        }
+
+        window.onload = function() {
+            setTimeout(() => {
+                document.getElementById('splashScreen').style.opacity = '0';
+                setTimeout(() => document.getElementById('splashScreen').style.display = 'none', 200);
+            }, 1200);
+
+            initMap();
+            renderCategories();
+            loadBranding();
+
+            // Realtime Firebase Listeners
+            listenFirebaseData();
+            restoreUserSessions();
+        };
+
+        function initMap() {
+            map = L.map('map').setView([22.5726, 88.3639], 12);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(pos => {
+                    const lat = pos.coords.latitude;
+                    const lng = pos.coords.longitude;
+                    pickupCoords = { lat, lng };
+                    map.setView([lat, lng], 14);
+                    if(pickupMarker) map.removeLayer(pickupMarker);
+                    pickupMarker = L.marker([lat, lng]).addTo(map).bindPopup("Pickup Location").openPopup();
+                    fetchReverseGeocode(lat, lng, 'pickupLoc');
+                }, () => {}, { timeout: 4000 });
+            }
+
+            map.on('click', function(e) {
+                const lat = e.latlng.lat;
+                const lng = e.latlng.lng;
+                dropCoords = { lat, lng };
+                if (dropMarker) map.removeLayer(dropMarker);
+                dropMarker = L.marker([lat, lng]).addTo(map).bindPopup("Drop Location").openPopup();
+                fetchReverseGeocode(lat, lng, 'dropLoc');
+                if (pickupCoords && dropCoords) drawMapRoute();
+            });
+        }
+
+        function fetchReverseGeocode(lat, lng, targetInputId) {
+            fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`)
+                .then(res => res.json())
+                .then(data => {
+                    if (data && data.display_name) {
+                        document.getElementById(targetInputId).value = data.display_name;
+                    }
+                }).catch(() => {});
+        }
+
+        function drawMapRoute() {
+            const url = `https://router.project-osrm.org/route/v1/driving/${pickupCoords.lng},${pickupCoords.lat};${dropCoords.lng},${dropCoords.lat}?overview=full&geometries=geojson`;
+            fetch(url)
+                .then(res => res.json())
+                .then(data => {
+                    if (data.routes && data.routes.length > 0) {
+                        if (routeControl) map.removeLayer(routeControl);
+                        const routeCoords = data.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
+                        routeControl = L.polyline(routeCoords, { color: '#0288d1', weight: 5 }).addTo(map);
+                        map.fitBounds(routeControl.getBounds());
+                    }
+                }).catch(() => {});
+        }
+
+        let debounceTimer;
+        function handleAutocomplete(query, type) {
+            clearTimeout(debounceTimer);
+            const sugBox = document.getElementById(type + 'Suggestions');
+            if (query.length < 2) { sugBox.style.display = 'none'; return; }
+            debounceTimer = setTimeout(() => {
+                fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=5`)
+                    .then(res => res.json())
+                    .then(data => {
+                        sugBox.innerHTML = '';
+                        if (data.length > 0) {
+                            sugBox.style.display = 'block';
+                            data.forEach(item => {
+                                const div = document.createElement('div');
+                                div.className = 'suggestion-item';
+                                div.innerText = item.display_name;
+                                div.onclick = () => {
+                                    document.getElementById(type + 'Loc').value = item.display_name;
+                                    sugBox.style.display = 'none';
+                                    const lat = parseFloat(item.lat);
+                                    const lng = parseFloat(item.lon);
+                                    if(type === 'pickup') { pickupCoords = { lat, lng }; }
+                                    if(type === 'drop') { dropCoords = { lat, lng }; }
+                                    if(pickupCoords && dropCoords) drawMapRoute();
+                                };
+                                sugBox.appendChild(div);
+                            });
+                        }
+                    });
+            }, 150);
+        }
+
+        function calculateRealFare() {
+            if (!pickupCoords || !dropCoords) { alert("Please set pickup and drop locations!"); return; }
+            const url = `https://router.project-osrm.org/route/v1/driving/${pickupCoords.lng},${pickupCoords.lat};${dropCoords.lng},${dropCoords.lat}?overview=full&geometries=geojson`;
+            fetch(url)
+                .then(res => res.json())
+                .then(data => {
+                    if (data.routes && data.routes.length > 0) {
+                        const distanceKm = (data.routes[0].distance / 1000).toFixed(2);
+                        const selectedObj = categories.find(c => c.id === selectedCategory);
+                        const totalFare = Math.round(distanceKm * selectedObj.rate);
+                        document.getElementById('distVal').innerText = distanceKm;
+                        document.getElementById('fareVal').innerText = totalFare;
+                        document.getElementById('fareDisplayBox').style.display = 'block';
+                    }
+                });
+        }
+
+        function confirmCustomerBooking() {
+            if (!currentCustomerObj) { alert("Customer details missing!"); return; }
+            const rideId = "RIDE_" + Date.now();
+            const fare = document.getElementById('fareVal').innerText;
+            const rideData = {
+                rideId: rideId,
+                customerName: currentCustomerObj.name,
+                customerPhone: currentCustomerObj.phone,
+                pickupText: document.getElementById('pickupLoc').value,
+                dropText: document.getElementById('dropLoc').value,
+                pickupCoords: pickupCoords,
+                dropCoords: dropCoords,
+                category: selectedCategory,
+                fare: fare,
+                status: "SEARCHING",
+                driverId: null,
+                driverName: null,
+                driverPhone: null,
+                driverVehicle: null,
+                driverPhoto: null,
+                timestamp: Date.now()
+            };
+
+            db.ref('rides/' + rideId).set(rideData).then(() => {
+                currentActiveRideId = rideId;
+                localStorage.setItem('inride_current_ride_id', rideId);
+                document.getElementById('custBookingForm').style.display = 'none';
+                document.getElementById('custSearchingState').style.display = 'block';
+            });
+        }
+
+        function listenFirebaseData() {
+            // Drivers
+            db.ref('drivers').on('value', snapshot => {
+                const data = snapshot.val() || {};
+                driversList = Object.keys(data).map(k => data[k]);
+                if (currentDriverObj) {
+                    const me = driversList.find(d => d.id === currentDriverObj.id);
+                    if (me) { currentDriverObj = me; syncDriverUIState(); }
+                }
+                if (document.getElementById('adminModal').classList.contains('active')) renderAdminTabs();
+            });
+
+            // Customers
+            db.ref('customers').on('value', snapshot => {
+                const data = snapshot.val() || {};
+                customersList = Object.keys(data).map(k => data[k]);
+                if (document.getElementById('adminModal').classList.contains('active')) renderAdminTabs();
+            });
+
+            // Rides (Real-time broadcast to all drivers across India)
+            db.ref('rides').on('value', snapshot => {
+                allRidesData = snapshot.val() || {};
+                renderDriverOrderFeed(allRidesData);
+
+                if (currentActiveRideId && allRidesData[currentActiveRideId]) {
+                    const myRide = allRidesData[currentActiveRideId];
+                    if (myRide.status === 'ACCEPTED') {
+                        document.getElementById('custSearchingState').style.display = 'none';
+                        document.getElementById('custConfirmedState').style.display = 'block';
+                        document.getElementById('confirmedDriverName').innerText = myRide.driverName;
+                        document.getElementById('confirmedVehicleInfo').innerText = `${myRide.driverVehicle} (${myRide.category.toUpperCase()})`;
+                        document.getElementById('confirmedDriverImg').src = myRide.driverPhoto || "https://cdn-icons-png.flaticon.com/512/3135/3135715.png";
+                        document.getElementById('custCallBtn').href = "tel:" + myRide.driverPhone;
+                        document.getElementById('custFareText').innerText = "Fare: ₹" + myRide.fare;
+                    } else if (myRide.status === 'COMPLETED' || myRide.status === 'CANCELLED') {
+                        alert(`Ride ${myRide.status} by Driver!`);
+                        localStorage.removeItem('inride_current_ride_id');
+                        currentActiveRideId = null;
+                        document.getElementById('custConfirmedState').style.display = 'none';
+                        document.getElementById('custBookingForm').style.display = 'block';
+                    }
+                }
+                if (document.getElementById('adminModal').classList.contains('active')) renderAdminTabs();
+            });
+        }
+
+        function renderDriverOrderFeed(ridesData) {
+            const feedList = document.getElementById('orderFeedList');
+            if (!feedList) return;
+            feedList.innerHTML = '';
+
+            const keys = Object.keys(ridesData);
+            const activeRides = keys.map(k => ridesData[k]).filter(r => r.status === 'SEARCHING' || (r.status === 'ACCEPTED' && r.driverId === (currentDriverObj ? currentDriverObj.id : null)));
+
+            if (activeRides.length === 0) {
+                feedList.innerHTML = `<div style="text-align:center; padding:15px 0;"><p style="font-size:0.8rem; color:#aaa;">No ride requests right now.</p></div>`;
+                return;
+            }
+
+            activeRides.forEach(ride => {
+                if (ride.status === 'SEARCHING') {
+                    feedList.innerHTML += `
+                        <div class="admin-card">
+                            <h4 style="color:var(--yellow);">Fare: ₹${ride.fare} (${ride.category.toUpperCase()})</h4>
+                            <p><strong>Customer:</strong> ${ride.customerName}</p>
+                            <p style="font-size:0.75rem; color:#aaa;"><strong>Pick:</strong> ${ride.pickupText}</p>
+                            <p style="font-size:0.75rem; color:#aaa;"><strong>Drop:</strong> ${ride.dropText}</p>
+                            <button class="btn-action btn-yellow" onclick="acceptDriverRide('${ride.rideId}')">Accept Ride Instantly</button>
+                        </div>
+                    `;
+                } else if (ride.status === 'ACCEPTED') {
+                    feedList.innerHTML += `
+                        <div class="admin-card" style="border:1px solid var(--green);">
+                            <h4 style="color:var(--green);"><i class="fa-solid fa-circle-check"></i> Ride In Progress</h4>
+                            <p><strong>Customer:</strong> ${ride.customerName}</p>
+                            <h3 style="color:var(--yellow); margin:4px 0;">Fare: ₹${ride.fare}</h3>
+                            <a href="tel:${ride.customerPhone}" class="btn-action btn-blue" style="text-decoration:none; display:block; text-align:center; margin-bottom:4px;"><i class="fa-solid fa-phone"></i> Call Customer</a>
+                            <button class="btn-action btn-pink" onclick="updateRideStatus('${ride.rideId}', 'COMPLETED')">Complete Ride</button>
+                        </div>
+                    `;
+                }
+            });
+        }
+
+        function acceptDriverRide(rideId) {
+            if (!currentDriverObj || !currentDriverObj.regApproved || !currentDriverObj.subApproved) {
+                alert("Only verified and subscribed drivers can accept rides!");
+                return;
+            }
+            db.ref('rides/' + rideId).update({
+                status: 'ACCEPTED',
+                driverId: currentDriverObj.id,
+                driverName: currentDriverObj.name,
+                driverPhone: currentDriverObj.phone,
+                driverVehicle: currentDriverObj.vehicle,
+                driverPhoto: currentDriverObj.photo
+            });
+        }
+
+        function updateRideStatus(rideId, status) {
+            db.ref('rides/' + rideId).update({ status: status });
+        }
+
+        // Image compressor for fast upload
+        function fileToBase64Compressed(file, maxWidth = 300, quality = 0.4) {
+            return new Promise((resolve) => {
+                if (!file) { resolve(""); return; }
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        let width = img.width, height = img.height;
+                        if (width > maxWidth) { height = Math.round((height * maxWidth) / width); width = maxWidth; }
+                        canvas.width = width; canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, width, height);
+                        resolve(canvas.toDataURL('image/jpeg', quality));
+                    };
+                    img.onerror = () => resolve("");
+                    img.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        async function submitDriverReg() {
+            const name = document.getElementById('drvRegName').value;
+            const phone = document.getElementById('drvRegPhone').value;
+            const vehicle = document.getElementById('drvRegVehicleNum').value;
+            if (!name || !phone || !vehicle) { alert("Fill all fields"); return; }
+
+            const btn = document.getElementById('drvRegSubmitBtn');
+            btn.innerText = "UPLOADING...";
+
+            const photoData = await fileToBase64Compressed(document.getElementById('drvPhotoFile').files[0], 250, 0.4);
+            const panData = await fileToBase64Compressed(document.getElementById('drvPanFile').files[0], 350, 0.3);
+            const aadhaarData = await fileToBase64Compressed(document.getElementById('drvAadhaarFile').files[0], 350, 0.3);
+
+            const driverId = "DRV_" + Date.now();
+            const newDrv = {
+                id: driverId, name, phone, vehicle,
+                regApproved: false, subApproved: false, status: "Active", reason: "",
+                photo: photoData || "", panDoc: panData || "", aadhaarDoc: aadhaarData || "", subProof: "", createdTimestamp: Date.now()
+            };
+
+            db.ref('drivers/' + driverId).set(newDrv).then(() => {
+                currentDriverObj = newDrv;
+                localStorage.setItem('inride_active_driver_session', JSON.stringify({ ...newDrv, panDoc: "", aadhaarDoc: "" }));
+                btn.innerText = "Submit Profile For Verification";
+                syncDriverUIState();
+                alert("Submitted successfully!");
+            });
+        }
+
+        function submitSubscriptionProof() {
+            const file = document.getElementById('subPayProof').files[0];
+            if (!file) { alert("Upload screenshot"); return; }
+            fileToBase64Compressed(file, 350, 0.4).then(base64 => {
+                if (currentDriverObj && base64) {
+                    db.ref('drivers/' + currentDriverObj.id).update({ subProof: base64 }).then(() => {
+                        currentDriverObj.subProof = base64;
+                        syncDriverUIState();
+                        alert("Receipt submitted!");
+                    });
+                }
+            });
+        }
+
+        function syncDriverUIState() {
+            if (!currentDriverObj) return;
+            document.getElementById('driverRegForm').style.display = 'none';
+            document.getElementById('driverRegPendingView').style.display = 'none';
+            document.getElementById('driverSuspendedView').style.display = 'none';
+            document.getElementById('driverSubExpiredView').style.display = 'none';
+            document.getElementById('driverSubPendingView').style.display = 'none';
+            document.getElementById('driverActiveOrdersView').style.display = 'none';
+
+            if (currentDriverObj.status === 'Suspended') {
+                document.getElementById('driverSuspendedView').style.display = 'block';
+                document.getElementById('suspensionReasonTxt').innerText = currentDriverObj.reason;
+            } else if (!currentDriverObj.regApproved) {
+                document.getElementById('driverRegPendingView').style.display = 'block';
+            } else if (!currentDriverObj.subApproved) {
+                if (currentDriverObj.subProof) document.getElementById('driverSubPendingView').style.display = 'block';
+                else document.getElementById('driverSubExpiredView').style.display = 'block';
+            } else {
+                document.getElementById('driverActiveOrdersView').style.display = 'block';
+            }
+        }
+
+        // Instant Admin Password & Panel Open (Zero Lag)
+        function promptAdminLogin() {
+            const pass = prompt("Enter Admin Password:");
+            if (pass === "78764825500") {
+                openAdminModal();
+            } else if (pass) {
+                alert("Wrong password!");
+            }
+        }
+
+        function openAdminModal() {
+            renderAdminTabs();
+            document.getElementById('adminModal').classList.add('active');
+        }
+
+        function switchAdminTab(tabId, btn) {
+            document.querySelectorAll('.admin-tab-content').forEach(c => c.classList.remove('active'));
+            document.querySelectorAll('.admin-tab-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById(tabId).classList.add('active');
+            btn.classList.add('active');
+        }
+
+        function renderAdminTabs() {
+            // 1. Registrations
+            const regBox = document.getElementById('adminRegList');
+            regBox.innerHTML = '';
+            const pendingRegs = driversList.filter(d => !d.regApproved);
+            if(pendingRegs.length === 0) regBox.innerHTML = `<p style="color:#aaa;">No pending approvals.</p>`;
+            pendingRegs.forEach(d => {
+                regBox.innerHTML += `
+                    <div class="admin-card">
+                        <img src="${d.photo}" style="width:40px; height:40px; border-radius:50%; float:left; margin-right:8px; object-fit:cover;" onclick="viewFullImage('${d.photo}')">
+                        <strong>${d.name} (${d.vehicle})</strong>
+                        <p>Phone: ${d.phone}</p>
+                        <div style="margin:6px 0;">
+                            ${d.panDoc ? `<img src="${d.panDoc}" class="doc-preview-thumb" onclick="viewFullImage('${d.panDoc}')">` : ''}
+                            ${d.aadhaarDoc ? `<img src="${d.aadhaarDoc}" class="doc-preview-thumb" onclick="viewFullImage('${d.aadhaarDoc}')">` : ''}
+                        </div>
+                        <div style="clear:both; display:flex; gap:6px;">
+                            <button onclick="db.ref('drivers/${d.id}').update({regApproved: true})" style="background:var(--green); border:none; color:#fff; padding:4px 8px; border-radius:4px; font-weight:bold; cursor:pointer;">Approve</button>
+                            <button onclick="instantDeleteFirebase('drivers', '${d.id}')" style="background:var(--red); border:none; color:#fff; padding:4px 8px; border-radius:4px; font-weight:bold; cursor:pointer;">Delete</button>
+                        </div>
+                    </div>
+                `;
+            });
+
+            // 2. Subscriptions
+            const subBox = document.getElementById('adminSubList');
+            subBox.innerHTML = '';
+            const pendingSubs = driversList.filter(d => d.regApproved && !d.subApproved && d.subProof);
+            if(pendingSubs.length === 0) subBox.innerHTML = `<p style="color:#aaa;">No pending subscription payments.</p>`;
+            pendingSubs.forEach(d => {
+                subBox.innerHTML += `
+                    <div class="admin-card">
+                        <strong>${d.name}</strong>
+                        <img src="${d.subProof}" style="width:80px; height:80px; object-fit:cover; display:block; margin:4px 0;" onclick="viewFullImage('${d.subProof}')">
+                        <button onclick="db.ref('drivers/${d.id}').update({subApproved: true})" style="background:var(--yellow); color:#000; border:none; padding:4px 8px; border-radius:4px; font-weight:bold; cursor:pointer;">Approve Sub</button>
+                    </div>
+                `;
+            });
+
+            // 3. Drivers & Delete
+            const susBox = document.getElementById('adminSuspendList');
+            susBox.innerHTML = '';
+            driversList.forEach(d => {
+                susBox.innerHTML += `
+                    <div class="admin-card">
+                        <strong>${d.name}</strong> (${d.phone})
+                        <div style="margin-top:4px; display:flex; gap:6px;">
+                            <button onclick="instantDeleteFirebase('drivers', '${d.id}')" style="background:var(--red); border:none; color:#fff; padding:3px 6px; border-radius:4px; font-weight:bold; cursor:pointer;"><i class="fa-solid fa-trash"></i> Delete Driver & Photos</button>
+                        </div>
+                    </div>
+                `;
+            });
+
+            // 4. Customers & Delete
+            const custBox = document.getElementById('adminCustomersList');
+            custBox.innerHTML = '';
+            customersList.forEach(c => {
+                custBox.innerHTML += `
+                    <div class="admin-card" style="display:flex; justify-content:space-between; align-items:center;">
+                        <span><strong>${c.name}</strong> (${c.phone})</span>
+                        <button onclick="instantDeleteFirebase('customers', '${c.id}')" style="background:var(--red); border:none; color:#fff; padding:3px 6px; border-radius:4px; font-weight:bold; cursor:pointer;"><i class="fa-solid fa-trash"></i> Delete</button>
+                    </div>
+                `;
+            });
+
+            // 5. Rates & Surge
+            document.getElementById('adminSubFeeInput').value = subFee;
+            document.getElementById('adminUpiInput').value = adminUpi;
+            const ratesBox = document.getElementById('adminCategoryRatesList');
+            ratesBox.innerHTML = '';
+            categories.forEach(c => {
+                ratesBox.innerHTML += `
+                    <div class="admin-card" style="display:flex; justify-content:space-between; align-items:center;">
+                        <span>${c.name}</span>
+                        <input type="number" id="rateInput_${c.id}" value="${c.rate}" style="width:60px; padding:2px; background:#111; color:#fff; border:1px solid #444;">
+                    </div>
+                `;
+            });
+
+            const catSelect = document.getElementById('adminCatSelect');
+            catSelect.innerHTML = '';
+            categories.forEach(c => { catSelect.innerHTML += `<option value="${c.id}">${c.name}</option>`; });
+
+            // 7. Active Rides & Force Delete
+            const ridesBox = document.getElementById('adminActiveRidesList');
+            ridesBox.innerHTML = '';
+            const rideKeys = Object.keys(allRidesData);
+            if (rideKeys.length === 0) ridesBox.innerHTML = `<p style="color:#aaa;">No active rides.</p>`;
+            rideKeys.forEach(k => {
+                const r = allRidesData[k];
+                ridesBox.innerHTML += `
+                    <div class="admin-card">
+                        <strong>Ride: ${r.customerName}</strong> (₹${r.fare}) - Status: ${r.status}
+                        <button onclick="instantDeleteFirebase('rides', '${r.rideId}')" style="float:right; background:var(--red); color:#fff; border:none; padding:2px 6px; border-radius:4px; cursor:pointer;"><i class="fa-solid fa-trash"></i> Delete</button>
+                    </div>
+                `;
+            });
+        }
+
+        // Instant Delete Function with instant DOM reflection
+        function instantDeleteFirebase(pathNode, id) {
+            if (confirm("Permanently delete this item?")) {
+                db.ref(pathNode + '/' + id).remove().then(() => {
+                    // Instant UI update
+                    if(pathNode === 'drivers') driversList = driversList.filter(d => d.id !== id);
+                    if(pathNode === 'customers') customersList = customersList.filter(c => c.id !== id);
+                    if(pathNode === 'rides') delete allRidesData[id];
+                    renderAdminTabs();
+                });
+            }
+        }
+
+        function saveAdminPricing() {
+            subFee = document.getElementById('adminSubFeeInput').value;
+            adminUpi = document.getElementById('adminUpiInput').value;
+            localStorage.setItem('inride_sub_fee', subFee);
+            localStorage.setItem('inride_admin_upi', adminUpi);
+            categories.forEach(c => {
+                const inp = document.getElementById(`rateInput_${c.id}`);
+                if(inp) c.rate = parseFloat(inp.value);
+            });
+            localStorage.setItem('inride_categories', JSON.stringify(categories));
+            loadBranding();
+            renderCategories();
+            alert("Saved successfully!");
+        }
+
+        function uploadAppLogoDirect() {
+            const file = document.getElementById('adminLogoFileInput').files[0];
+            fileToBase64Compressed(file, 150, 0.7).then(base64 => {
+                if (base64) {
+                    appLogoData = base64;
+                    localStorage.setItem('inride_app_logo', appLogoData);
+                    loadBranding();
+                    alert("Logo updated!");
+                }
+            });
+        }
+
+        function uploadCategoryPhotoDirect() {
+            const catId = document.getElementById('adminCatSelect').value;
+            const file = document.getElementById('adminCatFileInput').files[0];
+            fileToBase64Compressed(file, 120, 0.7).then(base64 => {
+                if (base64) {
+                    const idx = categories.findIndex(c => c.id === catId);
+                    if(idx !== -1) {
+                        categories[idx].img = base64;
+                        localStorage.setItem('inride_categories', JSON.stringify(categories));
+                        renderCategories();
+                        alert("Category photo updated!");
+                    }
+                }
+            });
+        }
+
+        function loadBranding() {
+            document.getElementById('appLogoImg').src = appLogoData;
+            document.getElementById('splashLogo').src = appLogoData;
+            document.querySelectorAll('.subFeeText').forEach(el => el.innerText = subFee);
+            document.getElementById('adminUpiTxt').innerText = "UPI ID: " + adminUpi;
+            document.getElementById('adminDisplayQr').src = `https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=upi://pay?pa=${encodeURIComponent(adminUpi)}&pn=InRide`;
+        }
+
+        function renderCategories() {
+            const grid = document.getElementById('categoryGridList');
+            grid.innerHTML = '';
+            categories.forEach(cat => {
+                grid.innerHTML += `
+                    <div class="cat-card ${cat.id === selectedCategory ? 'active' : ''}" onclick="selectCategory('${cat.id}', this)">
+                        <img src="${cat.img}" alt="${cat.name}">
+                        <h5>${cat.name}</h5>
+                        <p>₹${cat.rate}/km</p>
+                    </div>
+                `;
+            });
+        }
+
+        function selectCategory(id, el) {
+            selectedCategory = id;
+            document.querySelectorAll('.cat-card').forEach(c => c.classList.remove('active'));
+            el.classList.add('active');
+        }
+
+        function switchMode(viewId, btn) {
+            document.querySelectorAll('.screen-view').forEach(v => v.classList.remove('active'));
+            document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById(viewId).classList.add('active');
+            btn.classList.add('active');
+        }
+
+        function saveCustomerAuth() {
+            const name = document.getElementById('custName').value;
+            const phone = document.getElementById('custPhone').value;
+            if(name && phone) {
+                const custId = "CUST_" + phone;
+                currentCustomerObj = { id: custId, name, phone };
+                db.ref('customers/' + custId).set(currentCustomerObj).then(() => {
+                    localStorage.setItem('inride_active_customer_session', JSON.stringify(currentCustomerObj));
+                    document.getElementById('custAuthBox').style.display = 'none';
+                    document.getElementById('custBookingForm').style.display = 'block';
+                });
+            } else { alert("Enter Name & Phone"); }
+        }
+
+        function restoreUserSessions() {
+            if (currentCustomerObj) {
+                document.getElementById('custAuthBox').style.display = 'none';
+                document.getElementById('custBookingForm').style.display = 'block';
+            }
+            if (currentDriverObj) { syncDriverUIState(); }
+        }
+
+        function toggleOnlineStatus() {
+            isOnline = !isOnline;
+            document.getElementById('onlineOfflineToggle').innerText = isOnline ? "ONLINE" : "OFFLINE";
+            document.getElementById('onlineOfflineToggle').style.background = isOnline ? "#25D366" : "#d32f2f";
+        }
+
+        function viewFullImage(src) {
+            document.getElementById('fullSizeImg').src = src;
+            document.getElementById('imageViewerModal').classList.add('active');
+        }
+
+        function closeModal(id) { document.getElementById(id).classList.remove('active'); }
+    </script>
+</body>
+</html>
